@@ -6,6 +6,7 @@ import re
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Callable, TypedDict
+from zoneinfo import ZoneInfo
 
 import requests
 import tomllib
@@ -46,8 +47,11 @@ def once(func: Callable[..., Any]) -> Callable[..., Any]:
 
 
 @once
-def get_date() -> str:
-    return datetime.datetime.now().strftime("%Y-%m-%d")
+def get_timestamp() -> str:
+    """Return the collection time in China time, including the time of day."""
+    return datetime.datetime.now(ZoneInfo("Asia/Shanghai")).strftime(
+        "%Y-%m-%d %H:%M"
+    )
 
 
 # 你理的 buildid 真是太棒了
@@ -66,7 +70,24 @@ def building_number_map(id: int | str) -> int:
 
 def get_last_few_items() -> list[ItemType]:
     days_to_show: int = config.get("days_to_show", 10)
-    return data[-days_to_show:]
+    if not data:
+        return []
+
+    try:
+        latest_date = datetime.date.fromisoformat(data[-1]["time"][:10])
+    except ValueError:
+        return data[-days_to_show:]
+
+    cutoff = latest_date - datetime.timedelta(days=max(days_to_show - 1, 0))
+    items = []
+    for item in data:
+        try:
+            item_date = datetime.date.fromisoformat(item["time"][:10])
+        except ValueError:
+            continue
+        if item_date >= cutoff:
+            items.append(item)
+    return items or data[-days_to_show:]
 
 
 def generate_tablestr(last_few_items: list[ItemType]) -> str:
@@ -110,9 +131,9 @@ def generate_message() -> str | None:
             f"## 当前剩余电量：{remain} kWh",
             "",
             f"个人信息：{building_number_map(buildid[0])} 号楼 {roomid[0]} 室",
-            f"统计时间：{get_date()}",
+            f"统计时间：{get_timestamp()}",
             "",
-            f"### 最近 {len(last_few_items)} 天数据",
+            f"### 最近 {len(last_few_items)} 条数据",
             "",
             f"{tablestr}",
             "",
@@ -143,7 +164,7 @@ def pushplus(text: str | None) -> None:
             print(text)
         else:
             sendMsgToWechat(
-                PUSH_PLUS_TOKEN, f"{get_date()}华理电费统计", text, "markdown"
+                PUSH_PLUS_TOKEN, f"{get_timestamp()}华理电费统计", text, "markdown"
             )
         logging.info("push plus executed successfully")
 
@@ -225,10 +246,11 @@ except json.decoder.JSONDecodeError:
     exit(1)
 
 # add new data
-if data and (get_date() in data[-1].values()):
+timestamp = get_timestamp()
+if data and data[-1]["time"] == timestamp:
     data[-1]["kWh"] = remain
 else:
-    data.append({"time": get_date(), "kWh": remain})
+    data.append({"time": timestamp, "kWh": remain})
 
 # write back to data.js
 if not DEBUG:
