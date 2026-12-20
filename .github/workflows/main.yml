@@ -1,8 +1,11 @@
 name: AutoRecord
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "30 00 * * *"
+schedule:
+  # China time 08:10, 13:10 and 20:10 (UTC+8)
+  - cron: "10 0 * * *"
+  - cron: "10 5 * * *"
+  - cron: "10 12 * * *"
 permissions:
   contents: write
 jobs:
